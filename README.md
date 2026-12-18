@@ -1,11 +1,11 @@
 <p align="center"><img src="Statix-icon-512.png" width="88" alt="Statix"></p>
 <h1 align="center">Statix</h1>
-<p align="center"><strong>Smart Status, Always in Sight.</strong><br>Android 8.0+ · v0.1.3 · by xuan_</p>
+<p align="center"><strong>Smart Status, Always in Sight.</strong><br>Android 8.0+ · v0.1.4 · by xuan_</p>
 <p align="center">
-  <a href="https://github.com/xttai/Statix/releases/download/v0.1.3/Statix-0.1.3.apk"><strong>下载 APK · Download APK</strong></a> ·
+  <a href="https://github.com/xttai/Statix/releases/download/v0.1.4/Statix-0.1.4.apk"><strong>下载 APK · Download APK</strong></a> ·
   <a href="#install-cn">安装教程</a> ·
   <a href="#english">English guide</a> ·
-  <a href="https://github.com/xttai/Statix/releases/tag/v0.1.3">发布说明 · Release notes</a>
+  <a href="https://github.com/xttai/Statix/releases/tag/v0.1.4">发布说明 · Release notes</a>
 </p>
 
 玩游戏时想看掉帧、发热和耗电情况？**Statix** 把你关心的数据放在一条可拖动的悬浮栏里，打开游戏或视频就能边用边看。基础监控无需 Root，全局 FPS 需要 Root 和设备支持。
@@ -16,7 +16,7 @@
 
 | 浅色概览 · Home in light mode | 深色关于页 · About in dark mode |
 | :---: | :---: |
-| [<img src="docs/images/overview.png" width="440" alt="实时读数与快捷磁贴 · Live readings and tiles">](docs/images/overview.png) | [<img src="docs/images/about.png" width="440" alt="关于 Statix · About Statix 0.1.3">](docs/images/about.png) |
+| [<img src="docs/images/overview.png" width="440" alt="实时读数与快捷磁贴 · Live readings and tiles">](docs/images/overview.png) | [<img src="docs/images/about.png" width="440" alt="关于 Statix · About Statix 0.1.4">](docs/images/about.png) |
 
 ## 用起来有什么方便？
 
@@ -30,10 +30,12 @@
 <a id="install-cn"></a>
 ## 安装与首次使用
 
-1. 用 Android 8.0 或更高版本的手机[下载 Statix-0.1.3.apk](https://github.com/xttai/Statix/releases/download/v0.1.3/Statix-0.1.3.apk)。在 GitHub 发布页也可以展开 **Assets** 找到这个文件。**Source code** 是给开发者用的源码包。
+1. 用 Android 8.0 或更高版本的手机[下载 Statix-0.1.4.apk](https://github.com/xttai/Statix/releases/download/v0.1.4/Statix-0.1.4.apk)。在 GitHub 发布页也可以展开 **Assets** 找到这个文件。**Source code** 是给开发者用的源码包。
 2. 打开下载好的 APK，点「安装」。若系统提示限制安装，请确认文件来源后，仅为打开文件的浏览器或文件管理器允许「安装未知应用」。装好后可关闭该权限。
 3. 打开 **Statix → 概览 → 开启监控**，按提示允许「显示在其他应用上层」。返回概览，若悬浮栏未出现，再点一次「开启监控」。
 4. 首次安装默认显示温度、电量、功率和时间。到「监控项」增减内容，拖动悬浮栏到合适的位置，再到「外观」开启「锁定位置并穿透触摸」。结束时点「停止监控」或使用磁贴。
+
+在 **关于 → GitHub 仓库** 点 **xttai/Statix**，可查看源码和新版安装包。
 
 默认语言跟随系统。打开 **外观 → 语言 / Language**，可切换简体中文、English 或跟随系统。
 
@@ -58,10 +60,12 @@
 
 Statix follows the system language by default. To switch between English, Simplified Chinese and the system default, open **Appearance → 语言 / Language**. If the interface is in Chinese, look for **外观**.
 
-1. On Android 8.0 or later, [download Statix-0.1.3.apk](https://github.com/xttai/Statix/releases/download/v0.1.3/Statix-0.1.3.apk). On the release page, choose the APK under **Assets**. The source archives are for developers.
+1. On Android 8.0 or later, [download Statix-0.1.4.apk](https://github.com/xttai/Statix/releases/download/v0.1.4/Statix-0.1.4.apk). On the release page, choose the APK under **Assets**. The source archives are for developers.
 2. Open the APK and tap **Install**. If prompted, verify the source and allow your browser or file manager to install unknown apps. You can revoke that permission afterward.
 3. Open **Home**, tap **Start monitoring** and allow Statix to display over other apps. Return and tap **Start monitoring** again if needed.
 4. Temperature, battery level, power and time are enabled by default. Choose metrics in **Metrics**. Drag the bar into place, then enable **Appearance → Lock position and pass touches through** to lock it. Tap **Stop monitoring** or use the Statix tile to finish.
+
+Open **About → GitHub repository** and tap **xttai/Statix** to find the source code and latest releases.
 
 ### How do I enable FPS?
 
@@ -71,10 +75,10 @@ On an already rooted device, choose **Metrics → Mode → Read-only root**, ena
 
 ## 版本与构建 · Build details
 
-v0.1.3 与本仓库发布的 v0.1.1 使用相同的开发签名，支持直接覆盖安装。<br>
-This APK uses the same development signature as the v0.1.1 release in this repository. You can install it over that version.
+v0.1.4 与本仓库发布的 v0.1.1、v0.1.3 使用相同的开发签名，支持直接覆盖安装。<br>
+This APK uses the same development signature as the v0.1.1 and v0.1.3 releases in this repository. You can install it over either version.
 
-**SHA-256** · `724b9bb79466e5b8a057a2c99051da0dfbefab529b18dceba77848047bab18c8`
+**SHA-256** · `312a7b92f0fae4dfb68308e6bcde73ebfc71a1612954cc2f01d6676f29fb1277`
 
 Android Studio · JDK 17 · Android SDK 35<br>
 Windows ` .\gradlew.bat assembleOptimized ` · macOS/Linux `sh gradlew assembleOptimized`<br>

@@ -19,6 +19,8 @@ import java.util.Date
 import kotlinx.coroutines.*
 import kotlinx.coroutines.flow.*
 
+private const val GITHUB_URL = "https://github.com/xttai/Statix"
+
 class MonitorViewModel(app: Application) : AndroidViewModel(app) {
     val prefs = app.store.data
     val sensors = viewModelScope.async(Dispatchers.IO) { app.sensorOptions() }
@@ -779,6 +781,24 @@ class MainActivity : ComponentActivity() {
         }
     }
 
+    private fun openRepository() {
+        try {
+            startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(GITHUB_URL)))
+        } catch (e: RuntimeException) {
+            if (e !is ActivityNotFoundException && e !is SecurityException) throw e
+            val title = ui.getString(R.string.github_repo)
+            dialog()
+                .setTitle(title)
+                .setMessage(GITHUB_URL)
+                .setPositiveButton(android.R.string.copy) { _, _ ->
+                    getSystemService(ClipboardManager::class.java)
+                        .setPrimaryClip(ClipData.newPlainText(title, GITHUB_URL))
+                }
+                .setNegativeButton(android.R.string.cancel, null)
+                .show()
+        }
+    }
+
     private fun about() {
         val profile = content.stack(pad = 26, layout = params().apply { topMargin = dp(18) })
         profile.background = box(card, 24)
@@ -820,6 +840,9 @@ class MainActivity : ComponentActivity() {
                 hint = version.getChildAt(0) as TextView
                 version.postDelayed(resetHint, 1800)
             }
+        }
+        app.entry(ui.getString(R.string.github_repo), GITHUB_URL.substringAfter("github.com/")) {
+            openRepository()
         }
         if (prefs.str("developer") == "1") {
             content.group(ui.getString(R.string.advanced)).entry(
