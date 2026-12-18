@@ -16,11 +16,11 @@ import androidx.datastore.preferences.core.stringPreferencesKey
 import kotlinx.coroutines.*
 import kotlinx.coroutines.flow.*
 
-fun Activity.addMonitorTile(lock: Boolean = false) {
-    val title = if (lock) "锁定悬浮窗" else "Statix"
+fun Activity.addMonitorTile(ui: android.content.Context, lock: Boolean = false) {
+    val title = if (lock) ui.getString(R.string.lock_overlay) else "Statix"
     val target = if (lock) LockTile::class.java else MonitorTile::class.java
     fun hint(text: String) = Toast.makeText(this, text, Toast.LENGTH_LONG).show()
-    val manual = "下拉快捷设置，点击编辑，将 $title 拖到常用区域"
+    val manual = ui.getString(R.string.manual, title)
     if (Build.VERSION.SDK_INT < 33) {
         hint(manual)
         return
@@ -37,9 +37,10 @@ fun Activity.addMonitorTile(lock: Boolean = false) {
         ) { result ->
             hint(
                 when (result) {
-                    StatusBarManager.TILE_ADD_REQUEST_RESULT_TILE_ADDED -> "已添加 $title 磁贴"
+                    StatusBarManager.TILE_ADD_REQUEST_RESULT_TILE_ADDED ->
+                        ui.getString(R.string.added, title)
                     StatusBarManager.TILE_ADD_REQUEST_RESULT_TILE_ALREADY_ADDED ->
-                        "磁贴已添加，下拉快捷设置即可使用"
+                        ui.getString(R.string.already_added)
                     else -> manual
                 }
             )
@@ -57,20 +58,27 @@ class MonitorTile : TileService() {
         watching?.cancel()
         watching =
             CoroutineScope(Dispatchers.Main.immediate).launch {
-                Hub.running.collect { running ->
-                    val tile = qsTile ?: return@collect
-                    tile.state = if (running) Tile.STATE_ACTIVE else Tile.STATE_INACTIVE
-                    val message =
-                        when {
-                            running -> "监控中"
-                            !Settings.canDrawOverlays(this@MonitorTile) -> "需要悬浮窗权限"
-                            else -> "已停止"
-                        }
-                    tile.label = "Statix"
-                    tile.contentDescription = "Statix · $message"
-                    if (Build.VERSION.SDK_INT >= 29) tile.subtitle = message
-                    tile.updateTile()
-                }
+                Hub.running
+                    .combine(store.data.map { it.str("language") }.distinctUntilChanged()) {
+                        running,
+                        lang ->
+                        running to localized(lang)
+                    }
+                    .collect { (running, ui) ->
+                        val tile = qsTile ?: return@collect
+                        tile.state = if (running) Tile.STATE_ACTIVE else Tile.STATE_INACTIVE
+                        val message =
+                            when {
+                                running -> ui.getString(R.string.monitoring)
+                                !Settings.canDrawOverlays(this@MonitorTile) ->
+                                    ui.getString(R.string.permission)
+                                else -> ui.getString(R.string.off)
+                            }
+                        tile.label = "Statix"
+                        tile.contentDescription = "Statix · $message"
+                        if (Build.VERSION.SDK_INT >= 29) tile.subtitle = message
+                        tile.updateTile()
+                    }
             }
     }
 
@@ -127,14 +135,17 @@ class LockTile : TileService() {
         watching =
             scope.launch {
                 store.data
-                    .map { it.str("lock") == "1" }
+                    .map { (it.str("lock") == "1") to it.str("language") }
                     .distinctUntilChanged()
-                    .collect { locked ->
+                    .collect { (locked, lang) ->
+                        val ui = localized(lang)
                         val tile = qsTile ?: return@collect
                         tile.state = if (locked) Tile.STATE_ACTIVE else Tile.STATE_INACTIVE
-                        val state = if (locked) "已锁定" else "已解锁"
-                        tile.label = "锁定悬浮窗"
-                        tile.contentDescription = "Statix · 悬浮窗$state"
+                        val state =
+                            if (locked) ui.getString(R.string.locked)
+                            else ui.getString(R.string.unlocked)
+                        tile.label = ui.getString(R.string.lock_overlay)
+                        tile.contentDescription = ui.getString(R.string.lock_desc, state)
                         if (Build.VERSION.SDK_INT >= 29) tile.subtitle = state
                         tile.updateTile()
                     }

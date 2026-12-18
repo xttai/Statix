@@ -31,7 +31,16 @@ class MonitorViewModel(app: Application) : AndroidViewModel(app) {
 
 class MainActivity : ComponentActivity() {
     private val model by viewModels<MonitorViewModel>()
-    private val pages = listOf("概览", "监控项", "外观", "关于")
+    private var ui: Context = this
+    private val pages
+        get() =
+            listOf(
+                ui.getString(R.string.home),
+                ui.getString(R.string.metrics),
+                ui.getString(R.string.appearance),
+                ui.getString(R.string.about),
+            )
+
     private var versionTaps = 0
     private var lastTap = 0L
     private val back =
@@ -45,7 +54,13 @@ class MainActivity : ComponentActivity() {
                 render()
             }
         }
-    private val modes = linkedMapOf("0" to "普通模式", "root" to "Root 只读")
+    private val modes
+        get() =
+            linkedMapOf(
+                "0" to ui.getString(R.string.normal),
+                "root" to ui.getString(R.string.root_mode),
+            )
+
     private var page = 0
     private var pending = false
     private var sorting = false
@@ -62,6 +77,7 @@ class MainActivity : ComponentActivity() {
     private var muted = 0
     private var soft = 0
     private var currentJob: Job? = null
+    private var syncDockControls: ((Preferences) -> Unit)? = null
     private val time = java.text.SimpleDateFormat("HH:mm:ss.SSS", java.util.Locale.getDefault())
 
     private fun dp(n: Int) = (n * resources.displayMetrics.density).toInt()
@@ -144,7 +160,7 @@ class MainActivity : ComponentActivity() {
         options: Map<String, String>,
         default: String,
     ) {
-        val selected = prefs.str(key, default)
+        val selected = if (key == "language") languageChoice(prefs) else prefs.str(key, default)
         entry(title, options[selected] ?: selected) {
             val keys = options.keys.toList()
             dialog()
@@ -152,7 +168,12 @@ class MainActivity : ComponentActivity() {
                 .setSingleChoiceItems(options.values.toTypedArray(), keys.indexOf(selected)) { d, i
                     ->
                     d.dismiss()
-                    model.write(key to keys[i])
+                    if (key == "language" && Build.VERSION.SDK_INT >= 33) {
+                        getSystemService(android.app.LocaleManager::class.java).applicationLocales =
+                            LocaleList.forLanguageTags(if (keys[i] == "system") "" else keys[i])
+                        // Android may skip recreation when the system and explicit languages match.
+                        render()
+                    } else model.write(key to keys[i])
                 }
                 .show()
         }
@@ -220,7 +241,7 @@ class MainActivity : ComponentActivity() {
         if (pending) {
             pending = false
             if (Settings.canDrawOverlays(this)) begin()
-            else Toast.makeText(this, "需要悬浮窗权限", Toast.LENGTH_SHORT).show()
+            else Toast.makeText(this, ui.getString(R.string.permission), Toast.LENGTH_SHORT).show()
         }
     }
 
@@ -255,12 +276,19 @@ class MainActivity : ComponentActivity() {
         lifecycleScope.launch {
             sensors = model.sensors.await()
             model.prefs
+                .onEach {
+                    prefs = it
+                    syncDockControls?.invoke(it)
+                }
                 .distinctUntilChangedBy { p ->
-                    p.asMap().filterKeys { it.name !in listOf("x1", "x2", "y1", "y2") }
+                    p.asMap().filterKeys {
+                        it.name !in
+                            listOf("x1", "x2", "y1", "y2", "dockX1", "dockX2", "dockY1", "dockY2")
+                    }
                 }
                 .collect {
                     val y = if (::scroll.isInitialized) scroll.scrollY else 0
-                    prefs = it
+                    ui = localized(it)
                     render(y)
                 }
         }
@@ -268,6 +296,7 @@ class MainActivity : ComponentActivity() {
 
     private fun render(y: Int = 0) {
         currentJob?.cancel()
+        syncDockControls = null
         if (page > 3 && prefs.str("developer") != "1") page = 3
         back.isEnabled = true
         versionTaps = 0
@@ -349,15 +378,15 @@ class MainActivity : ComponentActivity() {
         val head = content.stack(true)
         if (page > 3)
             head.txt("‹", 32, accent, true, params(dp(42), dp(48))).apply {
-                contentDescription = "返回"
+                contentDescription = ui.getString(R.string.back)
                 tap { back.handleOnBackPressed() }
             }
         head.txt(
             when (page) {
                 0 -> if (wide) pages[0] else "Statix"
-                3 -> "关于作者"
-                4 -> "开发者选项"
-                5 -> "数据来源"
+                3 -> ui.getString(R.string.author_info)
+                4 -> ui.getString(R.string.developer)
+                5 -> ui.getString(R.string.sources)
                 else -> pages[page]
             },
             27,
@@ -395,8 +424,8 @@ class MainActivity : ComponentActivity() {
         val status = hero.txt("", 19, ink, true)
         val enabled = prefs.order().filter { prefs.str("hide$it") != "1" }
         hero.txt(
-            (modes[prefs.str("mode", "0")] ?: "普通模式") +
-                "    ·    已启用 ${enabled.size} 项    ·    ${prefs.str("rate","500")} ms",
+            (modes[prefs.str("mode", "0")] ?: ui.getString(R.string.normal)) +
+                "    ·    ${ui.getString(R.string.enabled_count, enabled.size)}    ·    ${prefs.str("rate","500")} ms",
             14,
             muted,
         )
@@ -413,13 +442,23 @@ class MainActivity : ComponentActivity() {
         action.tap {
             if (Hub.running.value) stopService(Intent(this, Overlay::class.java)) else begin()
         }
-        hero.entry("监控开关磁贴", if (Build.VERSION.SDK_INT >= 33) "添加磁贴" else "查看添加方法") {
-            addMonitorTile()
+        hero.entry(
+            ui.getString(R.string.monitor_tile),
+            if (Build.VERSION.SDK_INT >= 33) ui.getString(R.string.add_tile)
+            else ui.getString(R.string.how_tile),
+        ) {
+            addMonitorTile(ui)
         }
-        hero.entry("锁定悬浮窗磁贴", if (Build.VERSION.SDK_INT >= 33) "添加磁贴" else "查看添加方法") {
-            addMonitorTile(true)
+        hero.entry(
+            ui.getString(R.string.lock_tile),
+            if (Build.VERSION.SDK_INT >= 33) ui.getString(R.string.add_tile)
+            else ui.getString(R.string.how_tile),
+        ) {
+            addMonitorTile(ui, true)
         }
-        content.txt("实时读数", 14, muted, true).setPadding(dp(4), dp(20), 0, dp(6))
+        content
+            .txt(ui.getString(R.string.readings), 14, muted, true)
+            .setPadding(dp(4), dp(20), 0, dp(6))
         val views = mutableMapOf<Int, Pair<TextView, TextView>>()
         val cols = if (wide) 3 else 2
         enabled.chunked(cols).forEach { chunk ->
@@ -429,7 +468,7 @@ class MainActivity : ComponentActivity() {
                 tile.background = box(card)
                 val top = tile.stack(true)
                 top.icon(i)
-                val name = top.txt(items[i], 14, muted, true)
+                val name = top.txt(ui.metric(items[i]), 14, muted, true)
                 val value = tile.txt("—", 23, ink, true)
                 value.setSingleLine()
                 value.setAutoSizeTextTypeUniformWithConfiguration(
@@ -448,7 +487,10 @@ class MainActivity : ComponentActivity() {
                 checkSelfPermission(android.Manifest.permission.POST_NOTIFICATIONS) !=
                     android.content.pm.PackageManager.PERMISSION_GRANTED
         ) {
-            content.group("通知").entry("允许监控通知", "去授权") {
+            content.group(ui.getString(R.string.notifications)).entry(
+                ui.getString(R.string.allow_notifications),
+                ui.getString(R.string.grant),
+            ) {
                 requestPermissions(arrayOf(android.Manifest.permission.POST_NOTIFICATIONS), 1)
             }
         }
@@ -458,13 +500,19 @@ class MainActivity : ComponentActivity() {
             if (running != lastRunning || err != lastError) {
                 lastRunning = running
                 lastError = err
-                status.text = err.ifBlank { if (running) "●  正在监控" else "监控已停止" }
+                status.text =
+                    ui.diagnostic(err).ifBlank {
+                        if (running) ui.getString(R.string.running)
+                        else ui.getString(R.string.stopped)
+                    }
                 status.setTextColor(if (running) accent else ink)
-                action.text = if (running) "停止监控" else "开启监控"
+                action.text =
+                    if (running) ui.getString(R.string.stop_monitor)
+                    else ui.getString(R.string.start_monitor)
             }
             views.forEach { (i, pair) ->
                 val d = data[i]
-                val title = d?.label ?: items[i]
+                val title = ui.metric(d?.label ?: items[i])
                 if (pair.first.text != title) pair.first.text = title
                 val value = if (running) d?.display ?: "N/A" else "—"
                 if (pair.second.text != value) pair.second.text = value
@@ -473,18 +521,25 @@ class MainActivity : ComponentActivity() {
     }
 
     private fun modules(head: LinearLayout) {
-        val sort = head.txt(if (sorting) "完成" else "调整顺序", 15, accent, true, params(-2, dp(48)))
+        val sort =
+            head.txt(
+                if (sorting) ui.getString(R.string.done) else ui.getString(R.string.reorder),
+                15,
+                accent,
+                true,
+                params(-2, dp(48)),
+            )
         sort.tap {
             sorting = !sorting
             render()
         }
         if (sorting) {
             val order = prefs.order().toMutableList()
-            val parent = content.group("悬浮条从左到右的顺序")
+            val parent = content.group(ui.getString(R.string.order))
             order.forEachIndexed { idx, i ->
                 val r = parent.stack(true, 6)
                 r.icon(i)
-                r.txt(items[i], 16, ink, false, params(0, -2, 1f))
+                r.txt(ui.metric(items[i]), 16, ink, false, params(0, -2, 1f))
                 for (step in listOf(-1, 1)) {
                     val next = idx + step
                     val b =
@@ -504,44 +559,71 @@ class MainActivity : ComponentActivity() {
         }
         fun section(title: String, ids: List<Int>) {
             val group = content.group(title)
-            for (i in ids) group.toggle(items[i], prefs.str("hide$i") != "1", i) { v ->
+            for (i in ids) group.toggle(ui.metric(items[i]), prefs.str("hide$i") != "1", i) { v ->
                 if (!v && items.indices.count { prefs.str("hide$it") != "1" } <= 1) {
-                    Toast.makeText(this, "至少保留一项", Toast.LENGTH_SHORT).show()
+                    Toast.makeText(this, ui.getString(R.string.keep_one), Toast.LENGTH_SHORT).show()
                     render(scroll.scrollY)
                 } else model.write("hide$i" to if (v) "0" else "1")
             }
         }
-        section("基础监控", listOf(3, 4, 6, 5))
-        section("高级监控", listOf(0, 1, 2))
-        val group = content.group("采集设置")
-        group.choose("采集模式", "mode", modes, "0")
-        val metrics = linkedMapOf("freq" to "频率", "usage" to "使用率")
-        if (prefs.str("hide0") != "1") group.choose("CPU 显示", "cpuMetric", metrics, "freq")
-        if (prefs.str("hide1") != "1") group.choose("GPU 显示", "gpuMetric", metrics, "freq")
-        group.choose("温度来源", "sensor", sensors, "battery")
+        section(ui.getString(R.string.basic), listOf(3, 4, 6, 5))
+        section(ui.getString(R.string.advanced_metrics), listOf(0, 1, 2))
+        val group = content.group(ui.getString(R.string.sampling))
+        group.choose(ui.getString(R.string.mode), "mode", modes, "0")
+        val metrics =
+            linkedMapOf(
+                "freq" to ui.getString(R.string.frequency),
+                "usage" to ui.getString(R.string.usage),
+            )
+        if (prefs.str("hide0") != "1")
+            group.choose(ui.getString(R.string.cpu_display), "cpuMetric", metrics, "freq")
+        if (prefs.str("hide1") != "1")
+            group.choose(ui.getString(R.string.gpu_display), "gpuMetric", metrics, "freq")
         group.choose(
-            "采样周期",
+            ui.getString(R.string.sensor),
+            "sensor",
+            sensors.mapValues { ui.metric(it.value) },
+            "battery",
+        )
+        group.choose(
+            ui.getString(R.string.interval),
             "rate",
             listOf("250", "500", "1000", "2000").associateWith { it + " ms" },
             "500",
         )
-        content.txt("全局 FPS 需要 Root。Root 只读模式会申请超级用户权限，用于读取 CPU、GPU 和前台图层统计。", 13, muted)
-        content.txt("电池充电显示 +，放电显示 −。接电时显示电池净功率，拔电时估算整机功耗。", 13, muted)
+        content.txt(ui.getString(R.string.root_help), 13, muted)
+        content.txt(ui.getString(R.string.power_help), 13, muted)
     }
 
     private fun appearance() {
-        val theme = content.group("界面主题")
+        content
+            .group(ui.getString(R.string.language))
+            .choose(
+                "语言 / Language",
+                "language",
+                linkedMapOf(
+                    "system" to ui.getString(R.string.system),
+                    "zh-CN" to "简体中文",
+                    "en" to "English",
+                ),
+                "system",
+            )
+        val theme = content.group(ui.getString(R.string.theme))
         theme.choose(
-            "外观模式",
+            ui.getString(R.string.appearance_mode),
             "theme",
-            linkedMapOf("system" to "跟随系统", "light" to "浅色", "dark" to "深色"),
+            linkedMapOf(
+                "system" to ui.getString(R.string.system),
+                "light" to ui.getString(R.string.light),
+                "dark" to ui.getString(R.string.dark),
+            ),
             "system",
         )
         val selected = prefs.toneId()
-        theme.txt("  主题色   ·   " + tones[selected], 15)
+        theme.txt(ui.getString(R.string.accent) + ui.metric(tones[selected]), 15)
         val swatches = theme.stack(true)
         for (i in listOf(BRAND_TONE) + tones.indices.filter { it != BRAND_TONE }) {
-            val t = tones[i]
+            val t = ui.metric(tones[i])
             val shade = toneColor(i, dark || i == BRAND_TONE)
             val cell =
                 swatches.txt(
@@ -557,27 +639,38 @@ class MainActivity : ComponentActivity() {
             cell.isSelected = selected == i
             cell.tap { model.write("tone" to i.toString()) }
         }
-        val panel = content.group("悬浮条")
+        val panel = content.group(ui.getString(R.string.overlay))
         panel.choose(
-            "图标颜色",
+            ui.getString(R.string.icons),
             "overlayTint",
-            linkedMapOf("white" to "白色", "theme" to "跟随主题色"),
+            linkedMapOf(
+                "white" to ui.getString(R.string.white),
+                "theme" to ui.getString(R.string.match),
+            ),
             "white",
         )
-        panel.toggle("锁定位置并穿透触摸", prefs.str("lock") == "1") {
+        panel.toggle(ui.getString(R.string.lock), prefs.str("lock") == "1") {
             model.write("lock" to if (it) "1" else "0")
         }
-        panel.toggle("贴靠状态栏", prefs.str("dock") == "1") {
+        panel.toggle(ui.getString(R.string.dock), prefs.str("dock") == "1") {
             model.write("dock" to if (it) "1" else "0")
         }
-        if (prefs.str("dock") == "1") panel.txt("贴靠时自动缩放并穿透触摸。关闭贴靠后恢复原位置。部分系统会遮挡顶部内容。", 13, muted)
-        if (prefs.str("dock") == "1")
+        if (prefs.str("dock") == "1") {
             panel.choose(
-                "状态栏位置",
+                ui.getString(R.string.position),
                 "dockAlign",
-                linkedMapOf("auto" to "自动避开中央", "left" to "靠左", "center" to "居中", "right" to "靠右"),
+                linkedMapOf(
+                    "auto" to ui.getString(R.string.auto_position),
+                    "left" to ui.getString(R.string.left),
+                    "center" to ui.getString(R.string.center),
+                    "right" to ui.getString(R.string.right),
+                    "custom" to ui.getString(R.string.custom_position),
+                ),
                 "auto",
             )
+            if (prefs.customDock()) panel.dockControls()
+            else panel.txt(ui.getString(R.string.dock_help), 13, muted)
+        }
         fun slider(title: String, key: String, default: Int, low: Int, high: Int, unit: String) {
             val r = panel.stack(true, 8)
             r.txt(title, 15, ink, false, params(0, -2, 1f))
@@ -603,9 +696,87 @@ class MainActivity : ComponentActivity() {
             )
             panel.addView(bar, params(-1, dp(38)))
         }
-        slider("背景不透明度", "opacity", DEFAULT_OPACITY, 10, 100, "%")
-        slider("悬浮窗大小", "size", 100, 60, 185, "%")
-        content.txt("图标、文字和间距会一起缩放。超出屏幕宽度时，悬浮窗会自动缩小。", 13, muted)
+        slider(ui.getString(R.string.opacity), "opacity", DEFAULT_OPACITY, 10, 100, "%")
+        slider(ui.getString(R.string.size), "size", 100, 60, 185, "%")
+        content.txt(ui.getString(R.string.size_help), 13, muted)
+    }
+
+    private fun LinearLayout.dockControls() {
+        val axis = resources.configuration.orientation.toString()
+        val area = dockFrame()
+        val bounds = area.bounds(area.strip(prefs, resources.displayMetrics.density))
+        var point = bounds.position(prefs, axis)
+        var tracking = false
+        fun commit() = model.write(*point.settings())
+
+        val title = ui.getString(R.string.from_left)
+        val header = stack(true, 8)
+        header.txt(title, 15, ink, false, params(0, -2, 1f))
+        val value = header.txt("", 15, accent, true, params(-2))
+        val row = stack(true).apply { layoutDirection = View.LAYOUT_DIRECTION_LTR }
+        val slider =
+            SeekBar(this@MainActivity).apply {
+                contentDescription = title
+                max = bounds.maxX
+                progress = point.x
+                thumbTintList = ColorStateList.valueOf(accent)
+                progressTintList = thumbTintList
+                progressBackgroundTintList = ColorStateList.valueOf(0x44788493)
+            }
+        value.text = ui.getString(R.string.distance_px, slider.progress)
+        fun update(n: Int) {
+            point = point.copy(x = n)
+            dockPreview.tryEmit(point)
+            if (!tracking) commit()
+        }
+        slider.setOnSeekBarChangeListener(
+            object : SeekBar.OnSeekBarChangeListener {
+                override fun onProgressChanged(s: SeekBar, n: Int, user: Boolean) {
+                    value.text = ui.getString(R.string.distance_px, n)
+                    if (user) update(n)
+                }
+
+                override fun onStartTrackingTouch(s: SeekBar) {
+                    tracking = true
+                }
+
+                override fun onStopTrackingTouch(s: SeekBar) {
+                    tracking = false
+                    commit()
+                }
+            }
+        )
+        fun step(delta: Int) {
+            val label = if (delta < 0) "−" else "+"
+            row.txt(label, 21, accent, true, params(dp(48), dp(48))).apply {
+                gravity = Gravity.CENTER
+                contentDescription = "$title $label 1 px"
+                tap {
+                    val next = slider.progress + delta
+                    if (next in 0..slider.max) {
+                        slider.progress = next
+                        update(next)
+                    }
+                }
+            }
+        }
+        step(-1)
+        row.addView(slider, params(0, dp(48), 1f))
+        step(1)
+        syncDockControls = { saved ->
+            if (!tracking) {
+                point = bounds.position(saved, axis)
+                slider.progress = point.x
+            }
+        }
+        txt(ui.getString(R.string.custom_position_help), 13, muted)
+        txt(ui.getString(R.string.reset_position), 14, accent, true, params(-1, dp(48))).apply {
+            gravity = Gravity.CENTER
+            tap {
+                point = bounds.center(axis)
+                commit()
+            }
+        }
     }
 
     private fun about() {
@@ -624,13 +795,13 @@ class MainActivity : ComponentActivity() {
             setPadding(0, dp(12), 0, 0)
         }
         profile.txt("Smart Status, Always in Sight.", 15, accent, true).gravity = Gravity.CENTER
-        val app = content.group("应用信息")
+        val app = content.group(ui.getString(R.string.app_info))
         val author = app.stack(true, 8)
-        author.txt("作者", 15, ink, false, params(0, -2, 1f))
+        author.txt(ui.getString(R.string.author), 15, ink, false, params(0, -2, 1f))
         author.txt("xuan_", 16, accent, true, params(-2))
         val version = app.stack(true, 8)
         version.minimumHeight = dp(52)
-        version.txt("版本号", 15, ink, false, params(0, -2, 1f))
+        version.txt(ui.getString(R.string.version), 15, ink, false, params(0, -2, 1f))
         version.txt(BuildConfig.VERSION_NAME, 16, accent, true, params(-2))
         version.tap {
             if (prefs.str("developer") == "1") return@tap
@@ -640,51 +811,54 @@ class MainActivity : ComponentActivity() {
             versionTaps++
             if (versionTaps >= 7) {
                 model.write("developer" to "1")
-                Toast.makeText(this, "已开启开发者选项", Toast.LENGTH_SHORT).show()
+                Toast.makeText(this, ui.getString(R.string.dev_on), Toast.LENGTH_SHORT).show()
             } else if (versionTaps >= 4) {
-                version.getChildAt(0).let { (it as TextView).text = "再点 ${7-versionTaps} 次开启开发者选项" }
+                version.getChildAt(0).let {
+                    (it as TextView).text = ui.getString(R.string.tap_more, 7 - versionTaps)
+                }
                 version.removeCallbacks(resetHint)
                 hint = version.getChildAt(0) as TextView
                 version.postDelayed(resetHint, 1800)
             }
         }
         if (prefs.str("developer") == "1") {
-            content.group("高级").entry("开发者选项", "") {
+            content.group(ui.getString(R.string.advanced)).entry(
+                ui.getString(R.string.developer),
+                "",
+            ) {
                 page = 4
                 render()
             }
         }
-        val intro = content.group("关于 Statix")
+        val intro = content.group(ui.getString(R.string.about_statix))
         fun paragraph(t: String) {
             intro.txt(t, 15, ink).apply {
                 setLineSpacing(dp(4).toFloat(), 1f)
                 setPadding(dp(8), dp(7), dp(8), dp(7))
             }
         }
-        paragraph("Statix 是一款轻量、简洁的 Android 实时状态显示与悬浮监控工具。")
-        paragraph("它能够将设备的重要运行信息以悬浮窗的形式呈现在屏幕上，让你在玩游戏、观看视频或日常使用手机时，无需退出当前应用，即可随时掌握设备状态。")
-        paragraph(
-            "Statix 支持实时显示 CPU、GPU 使用率、FPS 帧率、设备温度、功耗、电池电量及系统时间等信息。用户可以根据自己的使用习惯，自由选择需要显示的数据和调整悬浮窗布局。"
-        )
-        paragraph("我们希望通过简洁直观的设计、轻量化的运行方式和灵活的自定义选项，让设备状态信息变得触手可及。")
-        val features = content.group("主要特点")
+        paragraph(ui.getString(R.string.intro))
+        paragraph(ui.getString(R.string.intro_use))
+        paragraph(ui.getString(R.string.intro_metrics))
+        paragraph(ui.getString(R.string.intro_design))
+        val features = content.group(ui.getString(R.string.features))
         listOf(
-                "实时设备状态监控",
-                "CPU / GPU 使用率显示",
-                "游戏 FPS 帧率监测",
-                "设备温度与功耗显示",
-                "电池电量与系统时间显示",
-                "自定义悬浮窗内容与布局",
-                "简洁轻量的用户界面",
-                "面向游戏场景优化的信息展示体验",
+                ui.getString(R.string.live),
+                ui.getString(R.string.cpu_gpu),
+                ui.getString(R.string.game_fps),
+                ui.getString(R.string.heat),
+                ui.getString(R.string.clock),
+                ui.getString(R.string.custom),
+                ui.getString(R.string.simple),
+                ui.getString(R.string.games),
             )
             .forEach { line ->
                 val row = features.stack(true, 4)
                 row.txt(" •  ", 16, accent, true, params(-2))
                 row.txt(line, 15, ink)
             }
-        content.txt("部分指标依赖设备接口和权限。全局 FPS 需要 Root 只读模式。", 13, muted)
-        content.txt("Statix，让每一项重要信息都触手可及。", 15, accent, true).apply {
+        content.txt(ui.getString(R.string.limits), 13, muted)
+        content.txt(ui.getString(R.string.slogan), 15, accent, true).apply {
             gravity = Gravity.CENTER
             setPadding(0, dp(20), 0, dp(8))
         }
@@ -692,30 +866,33 @@ class MainActivity : ComponentActivity() {
 
     private var hint: TextView? = null
     private val resetHint = Runnable {
-        hint?.text = "版本号"
+        hint?.text = ui.getString(R.string.version)
         hint = null
     }
 
     private fun developer() {
-        val tools = content.group("监控诊断")
-        tools.entry("数据来源", "") {
+        val tools = content.group(ui.getString(R.string.diagnostics))
+        tools.entry(ui.getString(R.string.sources), "") {
             page = 5
             render()
         }
-        content.txt("查看每项读数的采样时间、系统接口及不可用原因。", 14, muted)
-        content.group("设置").toggle("开发者选项", true) { on ->
+        content.txt(ui.getString(R.string.sources_help), 14, muted)
+        content.group(ui.getString(R.string.settings)).toggle(
+            ui.getString(R.string.developer),
+            true,
+        ) { on ->
             if (!on) {
                 page = 3
                 model.write("developer" to "0")
             }
         }
-        content.txt("关闭后将隐藏此入口，不影响监控功能。", 13, muted)
+        content.txt(ui.getString(R.string.dev_off), 13, muted)
     }
 
     private fun sources() {
         val details =
             prefs.order().associateWith { i ->
-                val panel = content.group(items[i])
+                val panel = content.group(ui.metric(items[i]))
                 panel.txt("", 14, ink).apply { setTextIsSelectable(true) }
             }
         watch { data, running, _ ->
@@ -723,17 +900,18 @@ class MainActivity : ComponentActivity() {
                 val d = data[i]
                 val text =
                     when {
-                        prefs.str("hide$i") == "1" -> "已关闭，暂停采集"
-                        !running -> "监控未启动"
-                        d == null -> "等待采样"
+                        prefs.str("hide$i") == "1" -> ui.getString(R.string.disabled)
+                        !running -> ui.getString(R.string.idle)
+                        d == null -> ui.getString(R.string.waiting)
                         else ->
                             d.display +
                                 "    ·    " +
                                 time.format(Date(d.timestamp)) +
                                 "    ·    " +
-                                (d.error ?: "可读取") +
+                                (d.error?.let { ui.diagnostic(it) }
+                                    ?: ui.getString(R.string.available)) +
                                 "\n" +
-                                d.source
+                                ui.diagnostic(d.source)
                     }
                 if (v.text.toString() != text) v.text = text
             }

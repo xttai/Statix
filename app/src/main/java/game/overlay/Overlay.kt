@@ -118,6 +118,8 @@ class Overlay : Service() {
             )
             .apply { gravity = Gravity.TOP or Gravity.LEFT }
     private var prefs: Preferences = emptyPreferences()
+    private var frame: DockFrame? = null
+    private var dragging = false
     private val axis
         get() = resources.configuration.orientation.toString()
 
@@ -128,17 +130,26 @@ class Overlay : Service() {
         return START_NOT_STICKY
     }
 
-    override fun onCreate() {
-        super.onCreate()
+    private lateinit var ui: Context
+
+    private fun refreshLanguage() {
+        val tag = languageTag(prefs.str("language"))
+        if (::ui.isInitialized && ui.resources.configuration.locales[0].toLanguageTag() == tag)
+            return
+        ui = localized(prefs)
         getSystemService(NotificationManager::class.java)
             .createNotificationChannel(
-                NotificationChannel("live", "监控", NotificationManager.IMPORTANCE_LOW)
+                NotificationChannel(
+                    "live",
+                    ui.getString(R.string.channel),
+                    NotificationManager.IMPORTANCE_LOW,
+                )
             )
         startForeground(
             1,
             Notification.Builder(this, "live")
                 .setSmallIcon(R.drawable.ic_status)
-                .setContentTitle("Statix · 正在监控")
+                .setContentTitle(ui.getString(R.string.active))
                 .setOngoing(true)
                 .setContentIntent(
                     PendingIntent.getActivity(
@@ -151,7 +162,7 @@ class Overlay : Service() {
                 .addAction(
                     Notification.Action.Builder(
                             null,
-                            "停止",
+                            ui.getString(R.string.stop),
                             PendingIntent.getService(
                                 this,
                                 1,
@@ -163,30 +174,57 @@ class Overlay : Service() {
                 )
                 .build(),
         )
+    }
+
+    override fun onCreate() {
+        super.onCreate()
+        refreshLanguage()
         var dx = 0f
         var dy = 0f
         bar.setOnTouchListener { _, e ->
             when (e.actionMasked) {
                 MotionEvent.ACTION_DOWN -> {
+                    if (prefs.passTouches()) return@setOnTouchListener false
+                    dragging = true
                     dx = e.rawX - lp.x
                     dy = e.rawY - lp.y
                 }
-                MotionEvent.ACTION_MOVE -> {
-                    lp.x = (e.rawX - dx).roundToInt()
-                    lp.y = (e.rawY - dy).roundToInt()
-                    place()
-                }
-                MotionEvent.ACTION_UP ->
-                    scope.launch {
-                        save("x" + axis to lp.x.toString(), "y" + axis to lp.y.toString())
+                MotionEvent.ACTION_MOVE ->
+                    if (dragging) {
+                        lp.x = (e.rawX - dx).roundToInt()
+                        lp.y = (e.rawY - dy).roundToInt()
+                        place()
                     }
+                MotionEvent.ACTION_UP ->
+                    if (dragging) {
+                        dragging = false
+                        val coords =
+                            if (prefs.customDock()) DockPoint(axis, lp.x, lp.y).settings()
+                            else
+                                arrayOf(
+                                    "x" + axis to lp.x.toString(),
+                                    "y" + axis to lp.y.toString(),
+                                )
+                        scope.launch { save(*coords) }
+                    }
+                MotionEvent.ACTION_CANCEL -> if (dragging) restore()
             }
             true
         }
         scope.launch {
             store.data.collect { p ->
                 prefs = p
+                refreshLanguage()
                 restore()
+            }
+        }
+        scope.launch {
+            dockPreview.collect { point ->
+                if (prefs.customDock() && point.axis == axis && !dragging) {
+                    lp.x = point.x
+                    lp.y = point.y
+                    place()
+                }
             }
         }
         scope.launch {
@@ -200,36 +238,36 @@ class Overlay : Service() {
     }
 
     private fun restore() {
+        dragging = false
         val dock = prefs.str("dock") == "1"
-        val pass = dock || prefs.str("lock") == "1"
+        val pass = prefs.passTouches()
         lp.flags =
             LP.FLAG_NOT_FOCUSABLE or
                 (if (pass) LP.FLAG_NOT_TOUCHABLE else 0) or
                 (if (dock) LP.FLAG_LAYOUT_IN_SCREEN else 0)
         lp.alpha = if (pass) 0.78f else 1f
         val m = resources.displayMetrics
-        var left = 0
-        var right = m.widthPixels
-        var top = 0
-        var height = (24 * m.density).roundToInt()
         if (Build.VERSION.SDK_INT >= 30) {
             lp.setFitInsetsTypes(if (dock) 0 else WindowInsets.Type.systemBars())
             lp.layoutInDisplayCutoutMode =
                 if (dock) LP.LAYOUT_IN_DISPLAY_CUTOUT_MODE_ALWAYS
                 else LP.LAYOUT_IN_DISPLAY_CUTOUT_MODE_DEFAULT
-            if (dock) {
-                val metrics = wm.currentWindowMetrics
-                val insets = metrics.windowInsets
-                right = metrics.bounds.width()
-                height =
-                    insets.getInsetsIgnoringVisibility(WindowInsets.Type.statusBars()).top.takeIf {
-                        it > 0
-                    } ?: height
+        }
+        val area = if (dock) dockFrame() else null
+        frame = area
+        if (area != null) {
+            var left = 0
+            var right = area.width
+            var top = 0
+            val height = area.statusHeight
+            // Presets reserve space for system icons and the camera. Custom placement
+            // can cross the center so the user can pick either side of a cutout.
+            if (!prefs.customDock() && Build.VERSION.SDK_INT >= 30) {
                 val margin = minOf(right / 5, (112 * m.density).roundToInt())
                 left += margin
                 right -= margin
                 val cut =
-                    insets.displayCutout?.boundingRects?.firstOrNull {
+                    area.cutouts.firstOrNull {
                         it.top < height && it.right > left && it.left < right
                     }
                 if (cut != null) {
@@ -238,31 +276,36 @@ class Overlay : Service() {
                     else left = cut.right
                 }
             }
-        }
-        if (dock) {
-            bar.configure(prefs, right - left, max(1, height - 4))
-            lp.x =
-                dockPosition(
-                    left,
-                    right,
-                    lp.width,
-                    m.widthPixels / 2,
-                    (30 * m.density).roundToInt(),
-                    prefs.str("dockAlign", "auto"),
-                )
-            lp.y = top + max(0, (height - lp.height) / 2)
+            val layout = area.strip(prefs, m.density, right - left)
+            bar.configure(layout)
+            if (prefs.customDock()) {
+                val point = area.bounds(layout).position(prefs, axis)
+                lp.x = point.x
+                lp.y = point.y
+            } else {
+                lp.x =
+                    dockPosition(
+                        left,
+                        right,
+                        lp.width,
+                        area.width / 2,
+                        (30 * m.density).roundToInt(),
+                        prefs.str("dockAlign", "auto"),
+                    )
+                lp.y = top + max(0, (height - lp.height) / 2)
+            }
         } else {
             lp.x = prefs.num("x" + axis, 8)
             lp.y = prefs.num("y" + axis, 8)
-            bar.configure(prefs, m.widthPixels, m.heightPixels)
+            bar.configure(prefs.stripLayout(m.widthPixels, m.heightPixels, m.density))
         }
         place()
     }
 
     private fun place() {
         val m = resources.displayMetrics
-        lp.x = lp.x.coerceIn(0, max(0, m.widthPixels - lp.width))
-        lp.y = lp.y.coerceIn(0, max(0, m.heightPixels - lp.height))
+        lp.x = lp.x.coerceIn(0, max(0, (frame?.width ?: m.widthPixels) - lp.width))
+        lp.y = lp.y.coerceIn(0, max(0, (frame?.height ?: m.heightPixels) - lp.height))
         try {
             if (bar.parent == null) wm.addView(bar, lp) else wm.updateViewLayout(bar, lp)
         } catch (e: RuntimeException) {
@@ -273,6 +316,7 @@ class Overlay : Service() {
 
     override fun onConfigurationChanged(c: Configuration) {
         super.onConfigurationChanged(c)
+        refreshLanguage()
         restore()
     }
 
@@ -291,23 +335,17 @@ class Overlay : Service() {
                 strokeCap = Paint.Cap.ROUND
             }
         private var visible = items.indices.toList()
-        private val widths = floatArrayOf(5.55f, 5.35f, 4.2f, 4.9f, 4.55f, 5.25f, 6.1f)
+        private val widths = moduleWidths
         private val medium = Typeface.create("sans-serif-medium", Typeface.NORMAL)
         private var accent = Color.WHITE
         private var scale = 1f
 
-        fun configure(p: Preferences, maxWidth: Int, maxHeight: Int) {
-            accent = p.overlayAccent()
-            visible = p.order().filter { p.str("hide$it") != "1" }
-            val total = visible.sumOf { widths[it].toDouble() }.toFloat()
-            val m = resources.displayMetrics
-            scale =
-                min(
-                    12f * m.density * p.overlaySize() / 100f,
-                    min((maxWidth - 4) / total, maxHeight / 3.5f),
-                )
-            lp.width = ceil(total * scale).toInt()
-            lp.height = ceil(3.5f * scale).toInt()
+        fun configure(layout: StripLayout) {
+            accent = prefs.overlayAccent()
+            visible = layout.visible
+            scale = layout.scale
+            lp.width = layout.width
+            lp.height = layout.height
             invalidate()
         }
 
@@ -325,9 +363,10 @@ class Overlay : Service() {
             for (i in visible) {
                 val d = values[i]
                 val mid = widths[i] / 2
-                val title = d?.label ?: items[i]
+                val title = ui.metric(d?.label ?: items[i])
                 p.typeface = medium
                 p.textSize = .78f * scale
+                p.textSize *= min(1f, (widths[i] - 1.75f) * scale / p.measureText(title))
                 val titleWidth = p.measureText(title) / scale
                 p.color = accent
                 c.save()
