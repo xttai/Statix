@@ -36,7 +36,7 @@
     <string name="gpu_display">"GPU metric"</string>
     <string name="sensor">"Temperature sensor"</string>
     <string name="interval">"Sampling interval"</string>
-    <string name="root_help">"Global FPS requires root. Read-only mode requests superuser access for CPU, GPU and foreground layer statistics."</string>
+    <string name="root_help">"For global FPS, authorize Shizuku (no root) or read-only root mode. Both query system stats only. GPU and frame data depend on device support."</string>
     <string name="power_help">"+ means charging and − means discharging. Power shows net battery power when plugged in and estimated device consumption when unplugged."</string>
     <string name="theme">"Theme"</string>
     <string name="appearance_mode">"Display mode"</string>
@@ -84,7 +84,7 @@
     <string name="custom">"Customizable overlay layout"</string>
     <string name="simple">"Lightweight interface"</string>
     <string name="games">"Compact display for gaming"</string>
-    <string name="limits">"Some metrics require device support and permissions. Global FPS requires read-only root mode."</string>
+    <string name="limits">"Some metrics require device support and permissions. Global FPS requires Shizuku or root access."</string>
     <string name="slogan">"Statix keeps essential information within reach."</string>
     <string name="diagnostics">"Monitoring diagnostics"</string>
     <string name="sources_help">"Check sample times, system interfaces and reasons for unavailable readings."</string>
@@ -109,4 +109,28 @@
     <string name="manual">"Open Quick Settings, tap Edit and drag %1$s into the active area."</string>
     <string name="added">"Added %1$s tile"</string>
     <string name="lock_desc">"Statix · Overlay · %1$s"</string>
+    <string name="check_updates">"Check for updates"</string>
+    <string name="update_checking">"Checking…"</string>
+    <string name="update_found">"Update to %1$s"</string>
+    <string name="update_details">"Installed version %1$s. Statix will download %2$s from GitHub and verify the file and signature. Android will ask you to approve installation. You may first need to allow installs from Statix."</string>
+    <string name="update_download">"Download and install"</string>
+    <string name="update_progress">"%1$d%% · Cancel"</string>
+    <string name="install_now">"Install update"</string>
+    <string name="install_missing">"Install permission unavailable. Allow installs from Statix and tap Install update again."</string>
+    <string name="install_failed">"Cannot open the system installer. Check device restrictions."</string>
+    <string name="up_to_date">"Up to date"</string>
+    <string name="local_newer">"Local build newer · GitHub %1$s"</string>
+    <string name="retry">"Retry"</string>
+    <string name="update_network">"Cannot reach GitHub or the download was interrupted. Check your connection and retry."</string>
+    <string name="update_limited">"GitHub is limiting access. Please try again later."</string>
+    <string name="update_invalid">"Release or APK verification failed. Check the version, package name and signature. Installation was blocked."</string>
+    <string name="shizuku_mode">"Read-only Shizuku"</string>
+    <string name="shizuku_access">"Shizuku access"</string>
+    <string name="shizuku_off">"Disconnected"</string>
+    <string name="shizuku_denied">"Tap to authorize"</string>
+    <string name="shizuku_ok">"Connected · Shell"</string>
+    <string name="shizuku_wrong">"Unsupported mode"</string>
+    <string name="shizuku_help">"Start Shizuku via wireless debugging or a computer, then return to grant access. Only shell mode is supported. Root mode is not accepted."</string>
+    <string name="shizuku_retry">"Allow Statix in the authorized apps list in Shizuku."</string>
+    <string name="shizuku_connected">"Shizuku access granted. GPU and frame data still depend on device support."</string>
 </resources>

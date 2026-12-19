@@ -10,8 +10,8 @@ android {
   applicationId 'game.overlay'
   minSdk 26
   targetSdk 35
-  versionCode 8
-  versionName '0.1.4'
+  versionCode 9
+  versionName '0.1.5'
  }
  buildTypes {
   optimized {
@@ -24,11 +24,13 @@ android {
    proguardFiles getDefaultProguardFile('proguard-android-optimize.txt')
   }
  }
- buildFeatures { buildConfig true }
+ buildFeatures { buildConfig true; aidl true }
  compileOptions { sourceCompatibility JavaVersion.VERSION_17; targetCompatibility JavaVersion.VERSION_17 }
  kotlinOptions { jvmTarget = '17' }
 }
 dependencies {
+ implementation 'dev.rikka.shizuku:api:13.1.5'
+ implementation 'dev.rikka.shizuku:provider:13.1.5'
  implementation 'androidx.lifecycle:lifecycle-viewmodel-ktx:2.8.7'
  implementation 'androidx.activity:activity-ktx:1.9.3'
  implementation 'androidx.datastore:datastore-preferences:1.1.1'

@@ -26,7 +26,7 @@ fun gpuUsage(line: String): Double? {
     return percent(pair[0].toLongOrNull() ?: return null, pair[1].toLongOrNull() ?: return null)
 }
 
-class UsageMonitor(private val cpu: Boolean, private val root: ReadOnlyRoot?) : Monitor {
+class UsageMonitor(private val cpu: Boolean, private val backend: ReadBackend?) : Monitor {
     private val node = File(if (cpu) "/proc/stat" else "/sys/class/kgsl/kgsl-3d0/gpubusy")
     private val local = node.canRead()
     private var last: CpuTicks? = null
@@ -37,8 +37,12 @@ class UsageMonitor(private val cpu: Boolean, private val root: ReadOnlyRoot?) : 
         val direct =
             if (local) runCatching { node.bufferedReader().use { it.readLine() } }.getOrNull()
             else null
-        val line = direct ?: root?.request(if (cpu) "cpuUsage" else "gpuUsage").orEmpty()
-        val source = (if (direct == null && root != null) "Root · " else "") + node.path + " · 使用率"
+        val line = direct ?: backend?.request(if (cpu) "cpuUsage" else "gpuUsage").orEmpty()
+        val source =
+            (if (direct == null && backend != null) "${backend.name} · " else "") +
+                node.path +
+                " · 使用率"
+        if (line.startsWith("Shizuku ")) return sample(label, source, error = line)
         val now = SystemClock.elapsedRealtime()
         val usage =
             if (cpu) {

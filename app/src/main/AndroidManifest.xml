@@ -3,7 +3,15 @@
  <uses-permission android:name="android.permission.FOREGROUND_SERVICE"/>
  <uses-permission android:name="android.permission.FOREGROUND_SERVICE_SPECIAL_USE"/>
  <uses-permission android:name="android.permission.POST_NOTIFICATIONS"/>
+ <uses-permission android:name="android.permission.INTERNET"/>
+ <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES"/>
  <application android:localeConfig="@xml/locales" android:icon="@mipmap/ic_launcher" android:roundIcon="@mipmap/ic_launcher" android:label="Statix" android:allowBackup="false" android:theme="@android:style/Theme.Material.NoActionBar">
+  <provider android:name="androidx.core.content.FileProvider" android:authorities="${applicationId}.updates"
+    android:exported="false" android:grantUriPermissions="true">
+   <meta-data android:name="android.support.FILE_PROVIDER_PATHS" android:resource="@xml/update_paths"/>
+  </provider>
+  <provider android:name="rikka.shizuku.ShizukuProvider" android:authorities="${applicationId}.shizuku"
+    android:exported="true" android:multiprocess="false" android:permission="android.permission.INTERACT_ACROSS_USERS_FULL"/>
   <activity android:name=".MainActivity" android:launchMode="singleTask" android:exported="true">
    <intent-filter>
     <action android:name="android.intent.action.MAIN"/>

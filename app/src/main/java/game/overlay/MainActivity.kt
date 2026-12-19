@@ -12,14 +12,15 @@ import android.provider.Settings
 import android.view.*
 import android.widget.*
 import androidx.activity.ComponentActivity
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.activity.viewModels
+import androidx.core.content.FileProvider
 import androidx.datastore.preferences.core.Preferences
 import androidx.lifecycle.*
 import java.util.Date
 import kotlinx.coroutines.*
 import kotlinx.coroutines.flow.*
-
-private const val GITHUB_URL = "https://github.com/xttai/Statix"
+import rikka.shizuku.Shizuku
 
 class MonitorViewModel(app: Application) : AndroidViewModel(app) {
     val prefs = app.store.data
@@ -33,6 +34,15 @@ class MonitorViewModel(app: Application) : AndroidViewModel(app) {
 
 class MainActivity : ComponentActivity() {
     private val model by viewModels<MonitorViewModel>()
+    private val updates by viewModels<Updates>()
+    private val installAccess =
+        registerForActivityResult(ActivityResultContracts.StartActivityForResult()) {
+            val ready = updates.state.value as? UpdateStatus.Ready
+            if (ready != null && packageManager.canRequestPackageInstalls()) installUpdate(ready)
+            else
+                Toast.makeText(this, ui.getString(R.string.install_missing), Toast.LENGTH_LONG)
+                    .show()
+        }
     private var ui: Context = this
     private val pages
         get() =
@@ -60,6 +70,7 @@ class MainActivity : ComponentActivity() {
         get() =
             linkedMapOf(
                 "0" to ui.getString(R.string.normal),
+                "shizuku" to ui.getString(R.string.shizuku_mode),
                 "root" to ui.getString(R.string.root_mode),
             )
 
@@ -175,7 +186,10 @@ class MainActivity : ComponentActivity() {
                             LocaleList.forLanguageTags(if (keys[i] == "system") "" else keys[i])
                         // Android may skip recreation when the system and explicit languages match.
                         render()
-                    } else model.write(key to keys[i])
+                    } else {
+                        model.write(key to keys[i])
+                        if (key == "mode" && keys[i] == "shizuku") authorizeShizuku()
+                    }
                 }
                 .show()
         }
@@ -238,8 +252,51 @@ class MainActivity : ComponentActivity() {
         }
     }
 
+    private var shizukuLabel: TextView? = null
+    private val shizukuResult =
+        Shizuku.OnRequestPermissionResultListener { code, _ ->
+            if (code == 15) {
+                updateShizukuLabel()
+                val message =
+                    if (shizukuAccess() == ShizukuAccess.READY) R.string.shizuku_connected
+                    else R.string.shizuku_retry
+                Toast.makeText(this, ui.getString(message), Toast.LENGTH_LONG).show()
+            }
+        }
+    private val shizukuReady = Shizuku.OnBinderReceivedListener { updateShizukuLabel() }
+    private val shizukuDead = Shizuku.OnBinderDeadListener { updateShizukuLabel() }
+
+    private fun updateShizukuLabel() {
+        shizukuLabel?.text = ui.getString(shizukuAccess().text)
+    }
+
+    private fun authorizeShizuku() {
+        val info =
+            when (shizukuAccess()) {
+                ShizukuAccess.ASK ->
+                    try {
+                        if (!Shizuku.shouldShowRequestPermissionRationale()) {
+                            Shizuku.requestPermission(15)
+                            return
+                        }
+                        R.string.shizuku_retry
+                    } catch (_: Exception) {
+                        R.string.shizuku_help
+                    }
+                ShizukuAccess.READY -> R.string.shizuku_connected
+                else -> R.string.shizuku_help
+            }
+        updateShizukuLabel()
+        dialog()
+            .setTitle(ui.getString(R.string.shizuku_access))
+            .setMessage(ui.getString(info))
+            .setPositiveButton(android.R.string.ok, null)
+            .show()
+    }
+
     override fun onResume() {
         super.onResume()
+        updateShizukuLabel()
         if (pending) {
             pending = false
             if (Settings.canDrawOverlays(this)) begin()
@@ -264,6 +321,9 @@ class MainActivity : ComponentActivity() {
 
     override fun onCreate(state: Bundle?) {
         super.onCreate(state)
+        Shizuku.addRequestPermissionResultListener(shizukuResult)
+        Shizuku.addBinderReceivedListener(shizukuReady)
+        Shizuku.addBinderDeadListener(shizukuDead)
         onBackPressedDispatcher.addCallback(this, back)
         page =
             if (
@@ -296,7 +356,15 @@ class MainActivity : ComponentActivity() {
         }
     }
 
+    override fun onDestroy() {
+        Shizuku.removeRequestPermissionResultListener(shizukuResult)
+        Shizuku.removeBinderReceivedListener(shizukuReady)
+        Shizuku.removeBinderDeadListener(shizukuDead)
+        super.onDestroy()
+    }
+
     private fun render(y: Int = 0) {
+        shizukuLabel = null
         currentJob?.cancel()
         syncDockControls = null
         if (page > 3 && prefs.str("developer") != "1") page = 3
@@ -572,6 +640,15 @@ class MainActivity : ComponentActivity() {
         section(ui.getString(R.string.advanced_metrics), listOf(0, 1, 2))
         val group = content.group(ui.getString(R.string.sampling))
         group.choose(ui.getString(R.string.mode), "mode", modes, "0")
+        if (prefs.str("mode") == "shizuku") {
+            val access = group.stack(true, 8)
+            access.minimumHeight = dp(50)
+            access.txt(ui.getString(R.string.shizuku_access), 15, ink, false, params(0, -2, 1f))
+            shizukuLabel = access.txt("", 14, accent, true, params(-2))
+            access.txt("   ›", 20, muted, false, params(-2))
+            access.tap { authorizeShizuku() }
+            updateShizukuLabel()
+        }
         val metrics =
             linkedMapOf(
                 "freq" to ui.getString(R.string.frequency),
@@ -781,6 +858,107 @@ class MainActivity : ComponentActivity() {
         }
     }
 
+    private fun installUpdate(ready: UpdateStatus.Ready) {
+        if (!ready.file.isFile) {
+            updates.check()
+            return
+        }
+        try {
+            if (!packageManager.canRequestPackageInstalls()) {
+                installAccess.launch(
+                    Intent(
+                        Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES,
+                        Uri.parse("package:$packageName"),
+                    )
+                )
+                return
+            }
+            val uri = FileProvider.getUriForFile(this, "$packageName.updates", ready.file)
+            startActivity(
+                Intent(Intent.ACTION_VIEW)
+                    .setDataAndType(uri, "application/vnd.android.package-archive")
+                    .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+            )
+        } catch (_: RuntimeException) {
+            Toast.makeText(this, ui.getString(R.string.install_failed), Toast.LENGTH_LONG).show()
+        }
+    }
+
+    private fun offerUpdate(release: Release) {
+        dialog()
+            .setTitle(ui.getString(R.string.update_found, release.version))
+            .setMessage(
+                ui.getString(R.string.update_details, BuildConfig.VERSION_NAME, release.version)
+            )
+            .setPositiveButton(ui.getString(R.string.update_download)) { _, _ ->
+                updates.download(release)
+            }
+            .setNegativeButton(android.R.string.cancel, null)
+            .show()
+    }
+
+    private fun LinearLayout.updateRow() {
+        val row = stack(true, 8)
+        row.minimumHeight = dp(52)
+        row.txt(ui.getString(R.string.check_updates), 15, ink, false, params(0, -2, 1f))
+        val label =
+            row.txt("", 14, accent, true, params(-2)).apply {
+                maxWidth = dp(if (wide) 300 else 155)
+            }
+        row.txt("   ›", 20, muted, false, params(-2))
+        row.tap {
+            when (val state = updates.state.value) {
+                is UpdateStatus.Available -> offerUpdate(state.release)
+                is UpdateStatus.Ready -> installUpdate(state)
+                is UpdateStatus.Downloading -> updates.cancel()
+                UpdateStatus.Checking -> Unit
+                else -> updates.check()
+            }
+        }
+        currentJob =
+            lifecycleScope.launch {
+                repeatOnLifecycle(Lifecycle.State.RESUMED) {
+                    updates.state.collect { state ->
+                        label.text =
+                            when (state) {
+                                UpdateStatus.Idle -> "GitHub"
+                                UpdateStatus.Checking -> ui.getString(R.string.update_checking)
+                                is UpdateStatus.Available ->
+                                    ui.getString(R.string.update_found, state.release.version)
+                                is UpdateStatus.Downloading ->
+                                    ui.getString(R.string.update_progress, state.percent)
+                                is UpdateStatus.Ready -> ui.getString(R.string.install_now)
+                                is UpdateStatus.Current ->
+                                    if (state.remote == BuildConfig.VERSION_NAME)
+                                        ui.getString(R.string.up_to_date)
+                                    else ui.getString(R.string.local_newer, state.remote)
+                                is UpdateStatus.Failed -> ui.getString(R.string.retry)
+                            }
+                        if (updates.consumePrompt()) {
+                            when (state) {
+                                is UpdateStatus.Available -> offerUpdate(state.release)
+                                is UpdateStatus.Ready -> installUpdate(state)
+                                is UpdateStatus.Failed ->
+                                    dialog()
+                                        .setTitle(ui.getString(R.string.check_updates))
+                                        .setMessage(ui.getString(state.error))
+                                        .setPositiveButton(ui.getString(R.string.retry)) { _, _ ->
+                                            updates.check()
+                                        }
+                                        .setNeutralButton(ui.getString(R.string.github_repo)) { _, _
+                                            ->
+                                            openRepository()
+                                        }
+                                        .setNegativeButton(android.R.string.cancel, null)
+                                        .show()
+                                else -> Unit
+                            }
+                        }
+                    }
+                }
+            }
+    }
+
     private fun openRepository() {
         try {
             startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(GITHUB_URL)))
@@ -841,6 +1019,7 @@ class MainActivity : ComponentActivity() {
                 version.postDelayed(resetHint, 1800)
             }
         }
+        app.updateRow()
         app.entry(ui.getString(R.string.github_repo), GITHUB_URL.substringAfter("github.com/")) {
             openRepository()
         }

@@ -1,6 +1,5 @@
 package game.overlay
 
-import java.io.Closeable
 import java.util.concurrent.LinkedBlockingQueue
 import java.util.concurrent.TimeUnit
 
@@ -37,7 +36,8 @@ done
         .trimIndent()
         .replace('§', '$')
 
-class ReadOnlyRoot : Closeable {
+class ReadOnlyRoot : ReadBackend {
+    override val name = "Root"
     @Volatile private var process: Process? = null
     @Volatile private var closed = false
     private var attempted = false
@@ -94,7 +94,7 @@ class ReadOnlyRoot : Closeable {
     }
 
     @Synchronized
-    fun request(req: String): String =
+    override fun request(req: String): String =
         try {
             if (req == "cpuUsage" || req == "gpuUsage") read(req).firstOrNull() ?: ""
             else if (req == "gpu")

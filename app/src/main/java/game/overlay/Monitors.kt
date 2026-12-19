@@ -131,6 +131,11 @@ object GpuPaths {
                     "/sys/class/kgsl/kgsl-3d0/gpuclk",
                     "/sys/class/kgsl/kgsl-3d0/devfreq/cur_freq",
                     "/sys/class/devfreq/gpufreq/cur_freq",
+                    "/sys/class/devfreq/gpu/cur_freq",
+                    "/sys/class/devfreq/5000000.qcom,kgsl-3d0/cur_freq",
+                    "/sys/class/devfreq/3d00000.gpu/cur_freq",
+                    "/sys/class/devfreq/13000000.mali/cur_freq",
+                    "/sys/class/devfreq/13000000.gpu/cur_freq",
                     "/sys/class/misc/mali0/device/devfreq/gpu/cur_freq",
                 )
                 .map(::File)
@@ -151,24 +156,25 @@ object GpuPaths {
         nodes.firstNotNullOfOrNull { f -> f.number()?.takeIf { it > 0 }?.let { "$it ${f.path}" } }
 }
 
-class GpuMonitor(private val root: ReadOnlyRoot?) : Monitor {
-    private val nodes = GpuPaths.discover().filter { it.canRead() }
+class GpuMonitor(private val backend: ReadBackend?) : Monitor {
+    private val candidates = GpuPaths.discover()
+    private val nodes = candidates.filter { it.canRead() }
 
     override fun read(): MonitorData {
         val local = GpuPaths.current(nodes)
-        val raw = local ?: root?.request("gpu") ?: ""
+        val raw = local ?: backend?.request("gpu") ?: ""
         val hz = raw.substringBefore(' ').toLongOrNull()
         return if (hz != null && hz > 0)
             sample(
                 "GPU",
-                (if (local != null) "" else "Root ") + raw.substringAfter(' '),
+                (if (local != null) "" else "${backend?.name} · ") + raw.substringAfter(' '),
                 fmt("%.0f", hz / 1e6),
                 "MHz",
             )
         else
             sample(
                 "GPU",
-                (if (root != null) "Root · " else "") + nodes.joinToString("\n"),
+                (if (backend != null) "${backend.name} · " else "") + candidates.joinToString("\n"),
                 error = raw.ifBlank { "GPU 频率接口缺失、休眠或无读取权限" },
             )
     }
@@ -367,14 +373,19 @@ object Hub {
                         }
                         data.value = emptyMap()
                         coroutineScope {
-                            val root = if (cfg[2] == "root") ReadOnlyRoot() else null
-                            if (root != null)
+                            val backend =
+                                when (cfg[2]) {
+                                    "root" -> ReadOnlyRoot()
+                                    "shizuku" -> ShizukuReader(c)
+                                    else -> null
+                                }
+                            if (backend != null)
                                 launch {
                                     try {
                                         awaitCancellation()
                                     } finally {
                                         withContext(NonCancellable + Dispatchers.IO) {
-                                            root.close()
+                                            backend.close()
                                         }
                                     }
                                 }
@@ -383,7 +394,7 @@ object Hub {
                                 val rate = cfg[0].toLong()
                                 val period =
                                     when (i) {
-                                        1 -> if (root != null) maxOf(500L, rate) else rate
+                                        1 -> if (backend != null) maxOf(500L, rate) else rate
                                         2 -> maxOf(1000L, rate)
                                         3 -> maxOf(2000L, rate)
                                         4 -> 60000L
@@ -396,12 +407,12 @@ object Hub {
                                     val monitor =
                                         when (i) {
                                             0 ->
-                                                if (cfg[3] == "usage") UsageMonitor(true, root)
+                                                if (cfg[3] == "usage") UsageMonitor(true, backend)
                                                 else CpuMonitor()
                                             1 ->
-                                                if (cfg[4] == "usage") UsageMonitor(false, root)
-                                                else GpuMonitor(root)
-                                            2 -> FpsMonitor(root)
+                                                if (cfg[4] == "usage") UsageMonitor(false, backend)
+                                                else GpuMonitor(backend)
+                                            2 -> FpsMonitor(backend)
                                             3 -> ThermalMonitor(c, cfg[1])
                                             4 -> BatteryMonitor(c)
                                             6 -> PowerMonitor(c)
@@ -445,7 +456,7 @@ object Hub {
                                             }
                                             if (i == 4)
                                                 withTimeoutOrNull(period) { signals.receive() }
-                                            else if (i == 2 && root == null) awaitCancellation()
+                                            else if (i == 2 && backend == null) awaitCancellation()
                                             else if (i == 1 && !d.available)
                                                 delay(maxOf(5000L, period))
                                             else delay(period)

@@ -36,7 +36,7 @@
     <string name="gpu_display">"GPU 显示"</string>
     <string name="sensor">"温度来源"</string>
     <string name="interval">"采样周期"</string>
-    <string name="root_help">"全局 FPS 需要 Root。Root 只读模式会申请超级用户权限，用于读取 CPU、GPU 和前台图层统计。"</string>
+    <string name="root_help">"全局 FPS 可尝试 Shizuku（免 Root）或 Root 只读模式。高级模式仅查询系统统计，需主动授权。GPU 和帧率可用性取决于设备。"</string>
     <string name="power_help">"电池充电显示 +，放电显示 −。接电时显示电池净功率，拔电时估算整机功耗。"</string>
     <string name="theme">"界面主题"</string>
     <string name="appearance_mode">"外观模式"</string>
@@ -84,7 +84,7 @@
     <string name="custom">"自定义悬浮窗内容与布局"</string>
     <string name="simple">"简洁轻量的用户界面"</string>
     <string name="games">"面向游戏场景优化的信息展示体验"</string>
-    <string name="limits">"部分指标依赖设备接口和权限。全局 FPS 需要 Root 只读模式。"</string>
+    <string name="limits">"部分指标依赖设备接口和权限。全局 FPS 需要 Shizuku 或 Root 授权。"</string>
     <string name="slogan">"Statix，让每一项重要信息都触手可及。"</string>
     <string name="diagnostics">"监控诊断"</string>
     <string name="sources_help">"查看每项读数的采样时间、系统接口及不可用原因。"</string>
@@ -109,4 +109,28 @@
     <string name="manual">"下拉快捷设置，点击编辑，将 %1$s 拖到常用区域"</string>
     <string name="added">"已添加 %1$s 磁贴"</string>
     <string name="lock_desc">"Statix · 悬浮窗%1$s"</string>
+    <string name="check_updates">"检查更新"</string>
+    <string name="update_checking">"正在检查…"</string>
+    <string name="update_found">"发现新版本 %1$s"</string>
+    <string name="update_details">"当前版本 %1$s。将从 GitHub 下载 Statix %2$s，校验文件和签名后由系统确认安装。首次安装更新时，需允许 Statix 安装未知应用。"</string>
+    <string name="update_download">"下载并安装"</string>
+    <string name="update_progress">"%1$d%% · 取消"</string>
+    <string name="install_now">"安装更新"</string>
+    <string name="install_missing">"尚未获得安装许可。允许后可再次点「安装更新」。"</string>
+    <string name="install_failed">"无法启动系统安装器，请检查系统限制。"</string>
+    <string name="up_to_date">"已是最新版"</string>
+    <string name="local_newer">"本机较新 · GitHub %1$s"</string>
+    <string name="retry">"重试"</string>
+    <string name="update_network">"无法连接 GitHub 或下载中断。请检查网络后重试。"</string>
+    <string name="update_limited">"GitHub 暂时限制了访问，请稍后重试。"</string>
+    <string name="update_invalid">"发布信息或安装包校验未通过，已停止安装。请确认版本、包名和签名。"</string>
+    <string name="shizuku_mode">"Shizuku 只读"</string>
+    <string name="shizuku_access">"Shizuku 授权"</string>
+    <string name="shizuku_off">"未连接"</string>
+    <string name="shizuku_denied">"点击授权"</string>
+    <string name="shizuku_ok">"已连接 · Shell"</string>
+    <string name="shizuku_wrong">"启动方式不符"</string>
+    <string name="shizuku_help">"请先在 Shizuku 中通过无线调试或电脑启动服务，再回到此处授权。仅支持 Shell 身份，不接受 Root 启动。"</string>
+    <string name="shizuku_retry">"未获授权，请在 Shizuku 的已授权应用中允许 Statix。"</string>
+    <string name="shizuku_connected">"已获 Shizuku 授权。GPU 和帧率仍取决于设备接口。"</string>
 </resources>

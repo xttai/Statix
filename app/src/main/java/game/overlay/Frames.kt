@@ -202,12 +202,17 @@ object FrameReader {
     }
 }
 
-class FpsMonitor(val root: ReadOnlyRoot?) : Monitor {
+class FpsMonitor(private val backend: ReadBackend?) : Monitor {
     override fun read(): MonitorData {
-        val src = "Root · SurfaceFlinger --latency / actualPresentTime"
-        val raw =
-            root?.request("auto")
-                ?: return sample("FPS", "普通模式", error = "全局 FPS 需要切换至 Root 只读模式并授权")
+        val source =
+            backend
+                ?: return sample(
+                    "FPS",
+                    "SurfaceFlinger · android.permission.DUMP",
+                    error = "普通应用无权读取前台图层，请授权 Shizuku 或 Root",
+                )
+        val src = source.name + " · SurfaceFlinger --latency / actualPresentTime"
+        val raw = source.request("auto")
         return if (raw.contains('|') && raw.substringBefore('|').toDoubleOrNull() != null)
             sample(
                 "FPS",
